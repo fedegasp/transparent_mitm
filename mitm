@@ -14,6 +14,7 @@ usage() {
   cat <<'EOF'
 Usage: ./mitm <command>
 
+  (no command)            start mitmproxy if not running, then open
   start [dhcp]            start DHCP and mitmproxy (with dhcp: DHCP only)
   stop [dhcp|all] [--rm]  stop mitmproxy (dhcp: DHCP only; all: both)
                           --rm also removes the containers (after build, or to
@@ -641,6 +642,10 @@ cmd_build() {
 }
 
 case "${1:-}" in
+  "")
+    [ "$(container_state "$PROXY")" = running ] || start_proxy
+    cmd_open
+    ;;
   start)
     case "${2:-proxy}" in
       proxy) start_proxy ;;

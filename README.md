@@ -37,6 +37,7 @@ Other files:
 ## Usage
 
 ```
+./mitm                         start mitmproxy if not running, then open
 ./mitm start [dhcp]            start DHCP and mitmproxy (with dhcp: DHCP only)
 ./mitm stop [dhcp|all] [--rm]  stop mitmproxy (dhcp: DHCP only; all: both)
 ./mitm status                  status of containers, pf rules, daemon and agents
