@@ -40,7 +40,7 @@ Other files:
 ./mitm                         start mitmproxy if not running, then open
 ./mitm start [dhcp]            start DHCP and mitmproxy (with dhcp: DHCP only)
 ./mitm stop [dhcp|all] [--rm]  stop mitmproxy (dhcp: DHCP only; all: both)
-./mitm status                  status of containers, pf rules, daemon and agents
+./mitm status                  status of containers, DHCP leases, pf rules, daemon, agents
 ./mitm open                    mitmproxy interface (web UI in the browser, or console)
 ./mitm attach                  mitmproxy console
 ./mitm mock                    dashboard in the browser (mocks, Mac domains)
@@ -113,7 +113,7 @@ Clients must be configured to trust the mitmproxy CA (`mitmproxy/mitmproxy-ca-ce
 
 ## Troubleshooting
 
-`./mitm status` is the first check: it shows the detected network, containers, pf rules, daemon and LaunchAgents, and reports inconsistencies (rule pointing to a stopped container, outdated daemon configuration, failed agents, IP forwarding off). Then:
+`./mitm status` is the first check: it shows the detected network, containers, active DHCP leases (IP, MAC and name of the connected devices), pf rules, daemon and LaunchAgents, and reports inconsistencies (rule pointing to a stopped container, outdated daemon configuration, failed agents, IP forwarding off). Then:
 
 ```bash
 ./mitm logs pf                                                # daemon: detected network, applied rules

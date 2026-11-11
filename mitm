@@ -19,7 +19,7 @@ Usage: ./mitm <command>
   stop [dhcp|all] [--rm]  stop mitmproxy (dhcp: DHCP only; all: both)
                           --rm also removes the containers (after build, or to
                           change MITM_UI / MITM_WEB_PASSWORD)
-  status                  status of containers, pf rules, daemon and agents
+  status                  status of containers, DHCP leases, pf rules, daemon, agents
   open                    open the mitmproxy interface: web UI in the browser,
                           or the console as with attach
   attach                  mitmproxy console (tmux; Ctrl-b d to detach)
@@ -374,6 +374,31 @@ state_ip() {
   awk 'NR == 1 { print $NF }' "$STATE/$1" 2> /dev/null || true
 }
 
+# Active DHCP leases, from the lease file dnsmasq keeps in the ./dhcp volume
+# (one line per lease: expiry, MAC, IP, hostname, client-id). Read from the
+# file, so they are shown even with mitm-dhcp stopped; expired ones are skipped.
+dhcp_leases() {
+  local now exp mac ip host rest until n=0
+  now=$(date +%s)
+  echo "DHCP leases (dhcp/dnsmasq.leases):"
+  if [ -f dhcp/dnsmasq.leases ]; then
+    while read -r exp mac ip host rest; do
+      [ -n "$ip" ] || continue
+      # expiry 0 = infinite lease (dhcp-host with lease time "infinite")
+      if [ "$exp" = 0 ]; then
+        until=never
+      else
+        [ "$exp" -gt "$now" ] 2> /dev/null || continue
+        until=$(date -r "$exp" '+%H:%M')
+      fi
+      [ "$host" = "*" ] && host=-
+      printf '  %-15s %-17s %-24s until %s\n' "$ip" "$mac" "$host" "$until"
+      n=$((n + 1))
+    done < <(sort -t. -k4,4n dhcp/dnsmasq.leases)
+  fi
+  [ "$n" -gt 0 ] || echo "  none"
+}
+
 cmd_status() {
   local name state ip want sub warn=() rules n
 
@@ -417,6 +442,9 @@ cmd_status() {
       fi
     done
   fi
+
+  echo
+  dhcp_leases
 
   echo
   # Mocks: read from the volume, without asking the container. The switch is
