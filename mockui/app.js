@@ -71,28 +71,74 @@ function selectTab(name) {
     button.setAttribute("aria-selected", String(selected));
     $(`panel-${button.dataset.tab}`).hidden = !selected;
   }
-  // The domains are read only while their tab is open: nothing to show
-  // elsewhere, and the list comes from the Mac through the LaunchAgent
-  if (name === "domains") loadDomains();
 }
 
-for (const button of document.querySelectorAll('[role="tab"]')) {
-  button.onclick = () => selectTab(button.dataset.tab);
+// The whole chip selects the tab (the click on the tab button bubbles up to
+// it), except its switch, which only toggles
+for (const chip of document.querySelectorAll(".tab-chip")) {
+  chip.onclick = (event) => {
+    if (!event.target.closest('[role="switch"]')) selectTab(chip.dataset.tab);
+  };
 }
 
-// --- global switch ---------------------------------------------------------
+// --- global switches -------------------------------------------------------
+//
+// One in each tab chip. What the state means is the tooltip of the switch.
 
 function renderSwitch() {
   const button = $("switch-btn");
-  button.setAttribute("aria-pressed", String(state.enabled));
-  $("switch-label").textContent = state.enabled ? "Mocks on" : "Mocks off";
-  $("switch-note").textContent = state.enabled
-    ? "Matching requests do not reach the server."
-    : "Traffic passes through.";
+  button.setAttribute("aria-checked", String(state.enabled));
+  button.title = state.enabled
+    ? "Mocks on: matching requests do not reach the server."
+    : "Mocks off: traffic passes through.";
 }
 
 $("switch-btn").onclick = () =>
   api("/api/enabled", { method: "POST", json: { enabled: !state.enabled } });
+
+// The Mac domains: all off but mitm.it, or the rows as they are. It is a line
+// of mac-domains.txt, applied by the LaunchAgent like any other change, so
+// what it shows is the server state (the request, while pending), never the
+// draft being edited in the tab.
+function renderDomainsSwitch() {
+  const button = $("domains-switch-btn");
+  const on = Boolean(domains && domains.enabled);
+  button.setAttribute("aria-checked", String(on));
+  button.setAttribute("aria-busy", String(Boolean(domains && domains.pending)));
+  button.disabled = !domains || !domains.ready;
+
+  let note;
+  if (domains === null) {
+    note = "Reading the list…";
+  } else if (!domains.ready) {
+    note = "Not available: the com.mitm.domains LaunchAgent has never run (./mitm install).";
+  } else if (domains.pending) {
+    note = "Applying the change on the Mac…";
+  } else if (!on) {
+    note = "Mac domains off: only mitm.it is intercepted.";
+  } else {
+    const n = domains.domains.filter((d) => d.enabled).length;
+    note = `Mac domains on: ${n === 1 ? "1 domain" : `${n || "no"} domains`} intercepted.`;
+  }
+  button.title = note;
+}
+
+$("domains-switch-btn").onclick = async () => {
+  const button = $("domains-switch-btn");
+  button.disabled = true;
+  try {
+    domains = await fetchJson("/api/domains/enabled", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: !domains.enabled }),
+    });
+    pendingSince = Date.now();
+  } catch {
+    // already shown
+  } finally {
+    renderDomains();
+  }
+};
 
 // --- mock list -------------------------------------------------------------
 
@@ -557,8 +603,12 @@ function addDomain() {
 function renderDomainsInfo() {
   const rows = domainRows();
   const on = rows.filter((d) => d.enabled).length;
-  $("domains-count").textContent = rows.length
-    ? `— ${on} intercepted out of ${rows.length}` : "";
+  const paused = Boolean(domains && !domains.enabled);
+  $("domains-count").textContent = !rows.length ? ""
+    : paused ? `— ${on} enabled out of ${rows.length}, all off`
+    : `— ${on} intercepted out of ${rows.length}`;
+  $("domains-paused").hidden = !paused;
+  $("domains-list").classList.toggle("paused", paused);
   $("domains-save").disabled = !domainsDirty;
   $("domains-reset").disabled = !domainsDirty;
 
@@ -593,6 +643,7 @@ function renderDomains() {
     (domains ? domains.domains : []).forEach((entry) => list.append(domainRow(entry)));
   }
   renderDomainsInfo();
+  renderDomainsSwitch();
 }
 
 async function loadDomains() {
@@ -650,9 +701,11 @@ async function refresh() {
   renderList();
   if (editing === null) renderEditor();
   // The list comes from the Mac through the LaunchAgent: it changes on its
-  // own (edited by hand, or a request of ours being applied)
-  if (tab === "domains") await loadDomains();
+  // own (edited by hand, or a request of ours being applied). Read whatever
+  // the tab selected: the switch in the domains tab shows it too.
+  await loadDomains();
 }
 
 api("/api/mocks").catch(() => showError("Dashboard unreachable"));
+loadDomains();
 setInterval(() => refresh().catch(() => {}), 2000);

@@ -17,7 +17,14 @@
 #
 # Run by the LaunchAgent com.mitm.domains at every change of mac-domains.txt
 # or of mocks/domains (WatchPaths), and by ./mitm start. No privileges.
+#
+# --off: turns all the domains off ("#! off", below) before applying. Passed
+# by ./mitm start when it starts mitmproxy: like the mocks, the domains always
+# start off, and are turned on from the dashboard.
 set -euo pipefail
+
+OFF=false
+[ "${1:-}" = --off ] && OFF=true
 
 cd "$(dirname "$(readlink -f "$0")")/.."
 
@@ -26,6 +33,15 @@ LIST=mac-domains.txt
 SHARED=mocks/domains
 REQUEST="$SHARED/request.txt"
 CLEAN="$SHARED/.request.clean"
+
+# mitm.it, the page mitmproxy serves its CA from, is always intercepted and
+# needs no line in the file: the daemon gets it first, whatever the file says.
+# All the domains turned off at once (the switch in the dashboard) is the line
+# "#! off", anywhere in the file: the rows keep their own state, applied as
+# they are when the line goes away, and meanwhile the daemon gets only
+# mitm.it. Same rules as ALWAYS and PAUSED_RE in mockui/server.py.
+ALWAYS=mitm.it
+PAUSED_RE='^[[:space:]]*#![[:space:]]*off[[:space:]]*$'
 
 # Atomic rename, like write_state in ./mitm
 replace() {  # replace <destination> <source>
@@ -58,6 +74,22 @@ if [ -f "$REQUEST" ]; then
   rm -f "$CLEAN" "$REQUEST"
 fi
 
+# After the request, which may be left over from the previous session: the
+# rows it asked for are kept, only the switch goes off. The line goes after
+# the comments at the top, where the dashboard writes it too.
+if [ "$OFF" = true ] && ! grep -qE "$PAUSED_RE" "$LIST"; then
+  awk '
+    !done && !(/^[[:space:]]*#/ && !/^[[:space:]]*#[[:space:]]*[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]+[[:space:]]*$/) {
+      print "#! off"; done = 1
+    }
+    { print }
+    END { if (!done) print "#! off" }
+  ' "$LIST" > "$CLEAN"
+  replace "$LIST" "$CLEAN"
+  rm -f "$CLEAN"
+  echo "$(date '+%F %T') $LIST: all domains off (mitmproxy started)"
+fi
+
 # Mirror for the dashboard, and state of the daemon: only if they changed.
 # Writing the mirror triggers the watch on the directory, and an
 # unconditional copy would never settle; the state directory is watched by
@@ -68,4 +100,15 @@ if [ ! -d "$STATE" ]; then
   echo "$STATE missing: install with ./mitm install" >&2
   exit 1
 fi
-cmp -s "$LIST" "$STATE/domains" || replace "$STATE/domains" "$LIST"
+# Not in $SHARED: a file written there would trigger the watch again
+WANT=$(mktemp)
+trap 'rm -f "$WANT"' EXIT
+{
+  # First, so that the limit of the daemon (64 names, 4 KB) never drops it
+  echo "$ALWAYS"
+  if ! grep -qE "$PAUSED_RE" "$LIST"; then
+    # Without its own line, if it is listed too (an older file, by hand)
+    grep -viE "^[[:space:]]*${ALWAYS//./\\.}[[:space:]]*$" "$LIST" || true
+  fi
+} > "$WANT"
+cmp -s "$WANT" "$STATE/domains" || replace "$STATE/domains" "$WANT"

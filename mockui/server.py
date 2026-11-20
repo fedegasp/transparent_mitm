@@ -31,7 +31,8 @@ same one-writer-per-file rule as above:
     dashboard    ──writes──▶  domains/request.txt   ──read──▶  LaunchAgent
 
 so the container never writes to the project directory
-(``launchagent/mitm-domains-apply``).
+(``launchagent/mitm-domains-apply``). The switch that turns them all off is a
+line of the same file (``#! off``), so it goes through the same request.
 
 ``enabled`` is an empty file whose mere existence means "mocks active". It is
 **removed at startup**: after every container start the mocks are off until the
@@ -94,7 +95,19 @@ METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 # daemon/mitm-pf-apply): what it would drop is refused here, instead of being
 # written to the file and silently ignored.
 DOMAIN_RE = re.compile(r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
-MAX_DOMAINS = 64
+
+# The page mitmproxy serves its CA from: always intercepted, so it is not a row
+# of the list. launchagent/mitm-domains-apply (ALWAYS) hands it to the daemon
+# first, and takes one of its 64 names.
+ALWAYS = "mitm.it"
+MAX_DOMAINS = 64 - 1
+
+# All the domains turned off at once (the switch in the domains tab): a line
+# of the file, so that the rows keep their own switch and come back exactly as
+# they were. Same rule as PAUSED_RE in launchagent/mitm-domains-apply, which
+# meanwhile hands the daemon only mitm.it.
+PAUSED_RE = re.compile(r"^#!\s*off$")
+PAUSED_LINE = "#! off"
 
 # Status codes that must not carry a body (RFC 9110 §6.4.1)
 NO_BODY_STATUS = {204, 304}
@@ -209,49 +222,58 @@ def find(mocks: list[dict[str, Any]], mock_id: str) -> int:
 # Mac domains: mac-domains.txt, seen through the LaunchAgent
 # ---------------------------------------------------------------------------
 
-def parse_domains(text: str) -> tuple[list[str], list[dict[str, Any]]]:
-    """Split the file into its leading comments and the domains.
+def parse_domains(text: str) -> tuple[list[str], bool, list[dict[str, Any]]]:
+    """Split the file into its leading comments, the global switch and the
+    domains.
 
     A comment whose only content is a domain name is a **disabled** domain:
     that is how the switch of a row is stored, and it is also what commenting
-    out a line by hand has always meant. Any other comment is prose; only the
-    block at the top of the file is kept, and it is rewritten as it is.
+    out a line by hand has always meant. ``#! off``, anywhere, turns them all
+    off. Any other comment is prose; only the block at the top of the file is
+    kept, and it is rewritten as it is. A line for mitm.it is dropped: it is
+    always intercepted (ALWAYS).
     """
     header: list[str] = []
+    paused = False
     domains: list[dict[str, Any]] = []
     for line in text.splitlines():
         stripped = line.strip()
+        if PAUSED_RE.match(stripped):
+            paused = True
+            continue
         enabled = not stripped.startswith("#")
         name = stripped.lstrip("#").strip().lower()
         if DOMAIN_RE.match(name):
-            if not any(d["name"] == name for d in domains):
+            if name != ALWAYS and not any(d["name"] == name for d in domains):
                 domains.append({"name": name, "enabled": enabled})
         elif not domains and stripped:
             # Prose, and no domain seen yet: part of the header
             header.append(line.rstrip())
-    return header, domains
+    return header, paused, domains
 
 
-def read_domains(path: Path = DOMAINS_LIST) -> tuple[list[str], list[dict[str, Any]]]:
+def read_domains(path: Path = DOMAINS_LIST) -> tuple[list[str], bool, list[dict[str, Any]]]:
     try:
         return parse_domains(path.read_text())
     except OSError:
-        return [], []
+        return [], False, []
 
 
 def domains_state() -> dict[str, Any]:
-    _, domains = read_domains()
+    _, paused, domains = read_domains()
     # While a change is waiting for the LaunchAgent, what is shown is the list
     # asked for and not the mirror, which still holds the previous one
     pending = DOMAINS_REQUEST.is_file()
     if pending:
-        _, asked = read_domains(DOMAINS_REQUEST)
+        _, asked_paused, asked = read_domains(DOMAINS_REQUEST)
         if DOMAINS_REQUEST.is_file():
-            domains = asked
+            paused, domains = asked_paused, asked
         else:
             pending = False  # applied in the meantime
     return {
         "domains": domains,
+        # Global switch: off = only mitm.it, whatever the rows say
+        "enabled": not paused,
         "max": MAX_DOMAINS,
         # The mirror is missing: the LaunchAgent has never run (not installed,
         # or the project was moved without rerunning ./mitm install)
@@ -278,6 +300,10 @@ def clean_domains(data: Any) -> list[dict[str, Any]]:
             continue  # empty row left in the form
         if not DOMAIN_RE.match(name):
             raise tornado.web.HTTPError(400, reason=f"not a domain name: {_reason(name)}")
+        if name == ALWAYS:
+            raise tornado.web.HTTPError(
+                400, reason=f"{ALWAYS} is always intercepted: no need to list it"
+            )
         if any(d["name"] == name for d in out):
             raise tornado.web.HTTPError(400, reason=f"domain repeated: {_reason(name)}")
         out.append({"name": name, "enabled": bool(item.get("enabled", True))})
@@ -287,14 +313,14 @@ def clean_domains(data: Any) -> list[dict[str, Any]]:
     return out
 
 
-def request_domains(domains: list[dict[str, Any]]) -> None:
+def request_domains(domains: list[dict[str, Any]], paused: bool) -> None:
     """Ask the LaunchAgent to write this list into mac-domains.txt.
 
     The header is not taken from the browser: it is the one read from the
     file, so nothing arbitrary ends up in a file of the project.
     """
-    header, _ = read_domains()
-    lines = header + [
+    header, _, _ = read_domains()
+    lines = header + ([PAUSED_LINE] if paused else []) + [
         d["name"] if d["enabled"] else f"# {d['name']}" for d in domains
     ]
     DOMAINS_DIR.mkdir(parents=True, exist_ok=True)
@@ -573,7 +599,27 @@ class DomainsHandler(ApiHandler):
         self.write(domains_state())
 
     def post(self) -> None:
-        request_domains(clean_domains(self.json_body()))
+        # The rows only: the global switch stays as it is
+        domains = clean_domains(self.json_body())
+        request_domains(domains, paused=not domains_state()["enabled"])
+        self.write(domains_state())
+
+
+class DomainsEnabledHandler(ApiHandler):
+    """Global switch of the Mac domains: all off but mitm.it, or the rows as
+    they are. Unlike the mocks one it is persisted, in the file itself."""
+
+    def post(self) -> None:
+        current = domains_state()
+        if not current["ready"]:
+            # Without the mirror the list is unknown: the request would empty
+            # mac-domains.txt
+            raise tornado.web.HTTPError(
+                409, reason="the com.mitm.domains LaunchAgent has never run: ./mitm install"
+            )
+        enabled = bool(self.json_body().get("enabled"))
+        request_domains(current["domains"], paused=not enabled)
+        print(f"mockui: Mac domains {'enabled' if enabled else 'disabled, but mitm.it'}")
         self.write(domains_state())
 
 
@@ -610,6 +656,7 @@ def make_app() -> tornado.web.Application:
             (r"/api/mocks/([0-9a-f]+)/body", BodyHandler),
             (r"/api/enabled", EnabledHandler),
             (r"/api/domains", DomainsHandler),
+            (r"/api/domains/enabled", DomainsEnabledHandler),
             (r"/api/history", HistoryHandler),
             (r"/api/history/([0-9a-fA-F-]{8,64})", HistoryFlowHandler),
             (r"/api/history/([0-9a-fA-F-]{8,64})/body", HistoryBodyHandler),

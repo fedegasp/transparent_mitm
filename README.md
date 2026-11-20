@@ -52,7 +52,7 @@ No command needs sudo, except `install`/`uninstall`. DHCP starts by itself at lo
 
 ### Dashboard
 
-A web dashboard, `http://mitmproxy.test:8082`, opened with `./mitm mock` or with `M` in the console, with two tabs: the **mocks** and the **domains of the Mac's traffic** to intercept. It is up for as long as the container is, whatever interface mitmproxy uses, and is reachable **only from the Mac**: LAN clients can reach the container, and get a `403`.
+A web dashboard, `http://mitmproxy.test:8082`, opened with `./mitm mock` or with `M` in the console, with two tabs: the **mocks** and the **domains of the Mac's traffic** to intercept. Each tab has its global switch inside it: clicking the switch does not change tab, clicking the tab does not touch the switch; its tooltip says what the current state means. It is up for as long as the container is, whatever interface mitmproxy uses, and is reachable **only from the Mac**: LAN clients can reach the container, and get a `403`.
 
 #### Mocks
 
@@ -62,7 +62,7 @@ A mock can also be **copied from a real request**: `From a request` lists the re
 
 The content is copied only if it is text and under 512 KB. Otherwise an alert says why (binary content, or too big) and, when it is closed, **the original response is downloaded as a file**: it is then uploaded as the content of the mock with `Content` → `File`.
 
-**The mocks always start disabled**: after every `./mitm start` the switch at the top of the page has to be turned on again, otherwise the traffic passes normally. `./mitm status` reports it.
+**The mocks always start disabled**: after every `./mitm start` the switch in the `Mocks` tab has to be turned on again, otherwise the traffic passes normally. `./mitm status` reports it.
 
 Definitions and uploaded files live in `./mocks` (not in git). The file `mocks.json` can also be edited by hand: the changes are picked up at the next request.
 
@@ -71,6 +71,12 @@ Definitions and uploaded files live in `./mocks` (not in git). The file `mocks.j
 The `Mac domains` tab is `mac-domains.txt` seen from the dashboard: one row per domain, with a switch (a domain turned off stays in the file, commented out), `+` to add one and `×` to remove it; `✓` applies the changes, `✕` discards them. A name that is not a domain, or one repeated, is refused.
 
 The file stays the only source: it can still be edited by hand, and the tab follows it within a few seconds. A change made from the dashboard takes the same path — it is written to the file by the LaunchAgent `com.mitm.domains`, not by the container, which has no access to the project directory — and the list shows it as pending until then (`Applying the change on the Mac…`). If it stays pending, the LaunchAgent is missing: `./mitm install`. Of the comments in the file, only those at the top are kept.
+
+`mitm.it`, the page to download the CA from, is **always intercepted** and needs no line in the list: the tab does not show it, and refuses it if added.
+
+The switch in the `Mac domains` tab **turns all the domains off at once** (except `mitm.it`). The rows keep their own switch: when it is turned back on, the list is applied exactly as it was, with the exclusions saved before (and any change made in the meantime). It is the line `#! off` in `mac-domains.txt`: by hand, adding or removing that line does the same. `./mitm status` reports it.
+
+**Like the mocks, the Mac domains always start disabled**: every `./mitm start` that starts mitmproxy turns them off (only `mitm.it` is intercepted), and the switch has to be turned on again. Rerunning `./mitm start` with mitmproxy already running leaves them as they are.
 
 The list only concerns **the Mac's own** traffic: LAN clients are intercepted whatever is in it. The CA must be trusted on the Mac as well (see below).
 

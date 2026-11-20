@@ -13,7 +13,7 @@ ignore_hosts:
   - '^(.+\.)+?apple\.com:(80|123|443|2197|5523)$'
   - '^(.+\.)?cdn-apple\.com:443$'
   - '^(.+\.)?icloud-content\.com:443$'
-  - "^(.+).safebrowsing.([a-z]+):443$"
+  - '^(.+[.-])?safebrowsing\.([a-z0-9-]+\.)*[a-z]+:443$'
   - '^(.+\.)?microsoft\.com:443$'
   - '^(.+\.)?live.com:443$'
   - '^(.+\.)?microsoftonline\.com:443$'

@@ -10,19 +10,24 @@
 
 <header>
   <h1>mitm dashboard</h1>
-  <div id="switch" class="switch">
-    <button id="switch-btn" type="button" aria-pressed="false">
-      <span class="dot"></span><span id="switch-label">Mocks off</span>
-    </button>
-    <p id="switch-note" class="note"></p>
-  </div>
 </header>
 
+<!-- Each chip holds the tab and the global switch of its section: two
+     separate buttons, so a click on one never acts on the other. The state
+     of the switch is explained in its tooltip (title). -->
 <nav class="tabs" role="tablist" aria-label="Sections">
-  <button id="tab-mocks" type="button" role="tab" data-tab="mocks"
-          aria-controls="panel-mocks" aria-selected="true">Mocks</button>
-  <button id="tab-domains" type="button" role="tab" data-tab="domains"
-          aria-controls="panel-domains" aria-selected="false">Mac domains</button>
+  <div class="tab-chip" data-tab="mocks">
+    <button id="tab-mocks" type="button" role="tab" data-tab="mocks"
+            aria-controls="panel-mocks" aria-selected="true">Mocks</button>
+    <button id="switch-btn" type="button" role="switch" aria-checked="false"
+            aria-label="Mocks"></button>
+  </div>
+  <div class="tab-chip" data-tab="domains">
+    <button id="tab-domains" type="button" role="tab" data-tab="domains"
+            aria-controls="panel-domains" aria-selected="false">Mac domains</button>
+    <button id="domains-switch-btn" type="button" role="switch" aria-checked="false"
+            aria-label="Mac domains"></button>
+  </div>
 </nav>
 
 <main>
@@ -58,6 +63,13 @@
         (<code>mac-domains.txt</code>), one per line, no wildcards:
         <code>example.com</code> and <code>www.example.com</code> are distinct.
         LAN clients are intercepted whatever is in this list.
+        <code>mitm.it</code>, the page to download the CA from, is always
+        intercepted and is not listed.
+      </p>
+      <p id="domains-paused" class="note warn" hidden>
+        All turned off with the switch in the tab: only <code>mitm.it</code> is
+        intercepted. The rows keep their own switch, and are applied as they are
+        when it is turned back on.
       </p>
       <div id="domains-list"></div>
       <div class="pair domains-new">
