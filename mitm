@@ -197,6 +197,16 @@ proxy_ui() {
   fi
 }
 
+# Timezone of the Mac (e.g. Europe/Rome), for the containers: otherwise they
+# run in UTC, and so do the timestamps of flows and logs. Read only when a
+# container is created. Empty if it cannot be determined (UTC).
+mac_tz() {
+  local tz
+  tz=$(readlink /etc/localtime 2> /dev/null | sed -n 's|.*/zoneinfo/||p')
+  [[ $tz =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] && echo "$tz"
+  return 0
+}
+
 # --- DHCP and DNS (dnsmasq) -------------------------------------------------
 
 # Starts dnsmasq and the pf rules that forward to it the router's DHCP relay
@@ -241,6 +251,7 @@ dhcp-proxy=$router"
     container run -d --name "$DHCP" \
       --cap-add NET_ADMIN \
       --volume ./dhcp:/data \
+      -e "TZ=$(mac_tz)" \
       "$DHCP_IMAGE" > /dev/null
   fi
 
@@ -306,6 +317,7 @@ start_proxy() {
       --volume ./mockui:/mockui \
       -e "MITM_UI=${MITM_UI:-console}" \
       -e "MITM_WEB_PASSWORD=${MITM_WEB_PASSWORD:-password}" \
+      -e "TZ=$(mac_tz)" \
       "$PROXY_IMAGE" > /dev/null
   fi
 

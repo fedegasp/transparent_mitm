@@ -92,6 +92,8 @@ To change the interface or the password the container must be recreated:
 MITM_UI=web MITM_WEB_PASSWORD='<password>' ./mitm start
 ```
 
+The times of the flows are in the Mac's timezone, passed to the containers when they are created: after changing it on the Mac (or for containers created before this was introduced), recreate them with `./mitm stop all --rm && ./mitm start`.
+
 Files saved by mitmproxy commands with a relative path (`:save.file @shown flows.mitm`, `:export.file curl @focus request.sh`, …) end up in `./export`.
 
 ### Editing on the Mac (console)

@@ -146,7 +146,7 @@ DHCP and mitmproxy have **separate lifecycles**, with a one-way dependency:
 - `start` **depends on DHCP**: it first runs `start dhcp`, then manages `mitmproxy.test` and the `com.apple/100.mitm.route` anchor.
 
 `start` is **idempotent** and can be rerun at any time:
-- container **does not exist** → builds the image if missing, then creates the container with `container run` (for mitmproxy this is the only moment `MITM_UI`, default `console`, and `MITM_WEB_PASSWORD`, default `password`, are read);
+- container **does not exist** → builds the image if missing, then creates the container with `container run` (for mitmproxy this is the only moment `MITM_UI`, default `console`, and `MITM_WEB_PASSWORD`, default `password`, are read). Both containers also get `TZ` with the Mac's timezone (from `/etc/localtime`, e.g. `Europe/Rome`; both images have `tzdata`): otherwise they run in UTC, and so do the times of the flows in the console and of the `dnsmasq` logs. Also read only here: after a change of the Mac's timezone, the containers have to be recreated;
 - container **stopped** → `container start`. If the start fails (e.g. project moved: the volumes are registered with the absolute path, section 9) the command stops and says to recreate it, instead of trying to create another one with the same name;
 - container **running** → no action on the container.
 
