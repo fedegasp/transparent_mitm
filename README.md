@@ -50,6 +50,8 @@ Other files:
 
 No command needs sudo, except `install`/`uninstall`. DHCP starts by itself at login (LaunchAgent); mitmproxy is started by hand with `./mitm start`. With only DHCP running, or after `./mitm stop`, clients browse normally through the Mac's NAT, without interception.
 
+While mitmproxy is running, the LAN clients' HTTP/3 (QUIC, UDP 443) is blocked: mitmproxy only sees TCP, and a site opened over HTTP/3 would work without ever showing up in it. Clients fall back to HTTPS over TCP on their own.
+
 ### Dashboard
 
 A web dashboard, `http://mitmproxy.test:8082`, opened with `./mitm mock` or with `M` in the console, with two tabs: the **mocks** and the **domains of the Mac's traffic** to intercept. Each tab has its global switch inside it: clicking the switch does not change tab, clicking the tab does not touch the switch; its tooltip says what the current state means. It is up for as long as the container is, whatever interface mitmproxy uses, and is reachable **only from the Mac**: LAN clients can reach the container, and get a `403`.

@@ -208,11 +208,15 @@ apply_anchor mitm.nat "$RULE" nat
 # IPv6 (not handled by the container) and QUIC to <mitm_local> are rejected
 # with RST/ICMP: the browser falls back at once to TCP IPv4, which is
 # intercepted.
+# LAN clients: QUIC (UDP 443) is rejected too, to any destination. route-to
+# and REDIRECT are TCP only, so HTTP/3 would go out via NAT, unseen by
+# mitmproxy; with ICMP unreachable, apps and webviews fall back to TCP at once.
 RULE=""
 if [ -n "$MITM_IP" ] && [ -n "$BRIDGE" ]; then
   RULE="table <mitm_local> persist"
   [ -n "$LAN_IF" ] && RULE="$RULE
-pass in quick on $LAN_IF route-to ($BRIDGE $MITM_IP) inet proto tcp from $LAN_NET to any port { 80, 443 } keep state"
+pass in quick on $LAN_IF route-to ($BRIDGE $MITM_IP) inet proto tcp from $LAN_NET to any port { 80, 443 } keep state
+block return in quick on $LAN_IF inet proto udp from $LAN_NET to any port 443"
   RULE="$RULE
 pass in on $BRIDGE inet proto tcp from $MITM_IP to any port { 80, 443 } tag MITM_VM keep state"
   [ -n "$WAN" ] && RULE="$RULE
